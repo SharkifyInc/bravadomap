@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<title>Leonida — карта</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+:root{color-scheme:dark;--bg:#101418;--panel:#1b2229;--line:#303943;--text:#edf2f6;--muted:#aab5bf;--accent:#e8b34b}
+*{box-sizing:border-box}
+html,body,#map{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+#map{position:fixed;inset:0;touch-action:pan-x pan-y}
+#top{position:fixed;z-index:500;left:12px;top:calc(12px + env(safe-area-inset-top));padding:10px 13px;border:1px solid #ffffff18;border-radius:10px;background:#111820e8;box-shadow:0 6px 24px #0005;backdrop-filter:blur(10px);pointer-events:none}
+#top strong{display:block;font-size:14px;letter-spacing:.06em}
+#top span{display:block;margin-top:2px;color:var(--muted);font-size:12px}
+#credit{position:fixed;z-index:500;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding:7px 10px;border-radius:8px;background:#111820e8;border:1px solid #ffffff18;color:var(--muted);font-size:11px;backdrop-filter:blur(10px)}
+#credit a{color:#f1c56b;text-decoration:none}
+.leaflet-control-zoom a{background:#1b2229!important;color:#edf2f6!important;border-color:#303943!important}
+.leaflet-control-attribution{background:#111820d9!important;color:#aab5bf!important}
+.leaflet-control-attribution a{color:#e8b34b!important}
+#err{display:none;position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:24px;background:#101418;color:var(--text);text-align:center}
+#err.show{display:flex}
+#err section{max-width:420px;padding:22px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+#err h1{margin:0 0 8px;font-size:22px}
+#err p{margin:0;color:var(--muted)}
+@media(max-width:600px){#top{left:8px;top:calc(8px + env(safe-area-inset-top));padding:8px 10px}#credit{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));font-size:10px}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Карта Леониды"></div>
+<div id="top"><strong>LEONIDA ATLAS</strong><span>Детальная карта · масштабирование и перемещение</span></div>
+<div id="credit">Основа карты: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a></div>
+<div id="err"><section><h1>Не удалось загрузить карту</h1><p>Для загрузки детальных тайлов требуется подключение к интернету.</p></section></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+(() => {
+  const BASE='https://gta6.fbritoferreira.com';
+  const map=L.map('map',{crs:L.CRS.Simple,minZoom:0,maxZoom:7,zoomSnap:0.25,zoomDelta:0.5,zoomControl:false,attributionControl:true,preferCanvas:true});
+  L.control.zoom({position:'bottomright'}).addTo(map);
+  const layer=L.tileLayer(`${BASE}/tiles/night/{z}/{z},{y},{x}.webp`,{
+    tileSize:256,minZoom:0,maxZoom:7,maxNativeZoom:5,noWrap:true,
+    attribution:'© <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>'
+  }).addTo(map);
+  // Координатная сетка CRS.Simple; тайлы подгружаются по мере приближения.
+  // The source map is exactly 1024 x 1024 map units (not 8192).
+  // CRS.Simple uses negative latitude for rows that go down.
+  const bounds=[[-1024,0],[0,1024]];
+  map.setMaxBounds(bounds);
+  map.fitBounds(bounds,{padding:[12,12]});
+  layer.on('tileload',()=>document.getElementById('err').classList.remove('show'));
+  layer.on('tileerror',()=>{
+    if(!document.querySelector('.leaflet-tile-loaded')) document.getElementById('err').classList.add('show');
+  });
+
+  // Real source coordinates: x/y are map units, y increases south.
+  // Pin artwork is loaded from the source project's original icon set.
+  fetch(`${BASE}/data/locations.json`)
+    .then(r=>{if(!r.ok) throw new Error(`locations: ${r.status}`); return r.json();})
+    .then(items=>{
+      const pins=L.featureGroup();
+      for(const item of items){
+        if(!Number.isFinite(item.x)||!Number.isFinite(item.y)) continue;
+        const type=String(item.type||'').trim();
+        const icon=type ? L.icon({iconUrl:`${BASE}/icons/pins/${encodeURIComponent(type)}.webp`,iconSize:[28,32],iconAnchor:[14,30],popupAnchor:[0,-28],className:'game-pin'}) : undefined;
+        const marker=L.marker([-item.y,item.x],icon?{icon}:{});
+        const title=String(item.name||'Без названия');
+        const district=item.district?`<br><small>${String(item.district)}</small>`:'';
+        marker.bindPopup(`<b>${escapeHtml(title)}</b>${district}`);
+        pins.addLayer(marker);
+      }
+      pins.addTo(map);
+    })
+    .catch(()=>{ /* Keep the detailed base map usable if the optional pins endpoint is unavailable. */ });
+
+  function escapeHtml(value){
+    return value.replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  setTimeout(()=>{
+    if(!document.querySelector('.leaflet-tile-loaded')) document.getElementById('err').classList.add('show');
+  },12000);
+})();
+</script>
+</body>
+</html>
